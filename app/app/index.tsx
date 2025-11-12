@@ -9,34 +9,98 @@ import {
   View,
 } from "react-native";
 
-type Post = { id: number; title: string; body: string };
-const API_BASE = "https://jsonplaceholder.typicode.com";
+type Item = { id: number; name: string; cost: number };
+const API_BASE = "https://pokeapi.co/api/v2/item";
 
 export default function App() {
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
 
-  async function load() {
+  async function loadItems() {
     try {
-      const res = await fetch(`${API_BASE}/posts`);
-      const data: Post[] = await res.json();
-      setPosts(data);
-    } catch {
+      setLoading(true);
+      const res = await fetch(`${API_BASE}?limit=100`);
+      const data = await res.json();
+
+      // Fetch details for each item to get cost information
+      const itemsWithDetails = await Promise.all(
+        data.results.map(async (item: any, index: number) => {
+          try {
+            const detailRes = await fetch(item.url);
+            const detailData = await detailRes.json();
+            return {
+              id: index + 1,
+              name: item.name,
+              cost: detailData.cost || 0,
+              url: item.url,
+            };
+          } catch (error) {
+            return {
+              id: index + 1,
+              name: item.name,
+              cost: 0,
+              url: item.url,
+            };
+          }
+        }),
+      );
+
+      setItems(itemsWithDetails);
+    } catch (error) {
+      console.error("Error loading items:", error);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }
 
+  function handleRefresh() {
+    setRefreshing(true);
+    setQuery("");
+    loadItems();
+  }
+
+  async function searchItem() {
+    if (!query.trim()) {
+      loadItems();
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const res = await fetch(`${API_BASE}/${query.toLowerCase()}`);
+
+      if (!res.ok) {
+        throw new Error("Item not found");
+      }
+
+      const data = await res.json();
+
+      // Convert single item to array format for consistent rendering
+      setItems([
+        {
+          id: data.id,
+          name: data.name,
+          cost: data.cost || 0,
+        },
+      ]);
+    } catch (error) {
+      console.error("Error searching item:", error);
+      setItems([]); // Clear results if search fails
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    load();
+    loadItems();
   }, []);
 
-  const filtered = query
-    ? posts.filter((p) => p.title.toLowerCase().includes(query.toLowerCase()))
-    : posts;
+  const filteredItems = query
+    ? items.filter((i) => i.name.toLowerCase().includes(query.toLowerCase()))
+    : items;
 
   if (loading) {
     return (
@@ -50,24 +114,30 @@ export default function App() {
   return (
     <SafeAreaView style={styles.container}>
       <TextInput
-        placeholder="Buscar por título..."
+        placeholder="Buscar item por nome"
         value={query}
         onChangeText={setQuery}
+        onSubmitEditing={searchItem}
         style={styles.input}
+        returnKeyType="search"
       />
 
       <FlatList
-        data={filtered}
+        data={filteredItems}
         keyExtractor={(item) => String(item.id)}
-        onRefresh={load}
+        onRefresh={handleRefresh}
         refreshing={refreshing}
-        ListEmptyComponent={<Text style={styles.muted}>Nenhum resultado.</Text>}
+        ListEmptyComponent={
+          <Text style={[styles.muted, { textAlign: "center", marginTop: 20 }]}>
+            {query ? "Nenhum item encontrado." : "Nenhum item carregado."}
+          </Text>
+        }
         renderItem={({ item }) => (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{item.title}</Text>
-            <Text numberOfLines={2} style={styles.cardBody}>
-              {item.body}
+            <Text style={styles.cardTitle}>
+              {item.name.charAt(0).toUpperCase() + item.name.slice(1)}
             </Text>
+            <Text style={styles.cardBody}>Custo: {item.cost} ₽</Text>
           </View>
         )}
       />
